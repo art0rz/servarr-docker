@@ -9,6 +9,8 @@ const DEFAULT_CONFIG_ROOT = join(__dirname, '..', '..', 'config');
 const DEFAULT_MEDIA_DIR = '/data/media';
 export const CONFIG_ROOT = process.env['CONFIG_ROOT'] ?? DEFAULT_CONFIG_ROOT;
 export const MEDIA_DIR = process.env['MEDIA_DIR'] ?? DEFAULT_MEDIA_DIR;
+export const SONARR_QBIT_CATEGORY = process.env['SONARR_QBIT_CATEGORY'] ?? 'tv-sonarr';
+export const RADARR_QBIT_CATEGORY = process.env['RADARR_QBIT_CATEGORY'] ?? 'radarr';
 
 const API_FILES = {
   sonarr: 'sonarr/config.xml',

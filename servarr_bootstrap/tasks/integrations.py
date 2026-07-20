@@ -62,7 +62,7 @@ ARR_TARGETS: List[ArrTarget] = [
         service_key="sonarr",
         port_env="SONARR_PORT",
         category_env="SONARR_QBIT_CATEGORY",
-        default_category="sonarr-tv",
+        default_category="tv-sonarr",
         media_subdir="tv",
     ),
     ArrTarget(
@@ -70,7 +70,7 @@ ARR_TARGETS: List[ArrTarget] = [
         service_key="radarr",
         port_env="RADARR_PORT",
         category_env="RADARR_QBIT_CATEGORY",
-        default_category="radarr-movies",
+        default_category="radarr",
         media_subdir="movies",
     ),
 ]
@@ -140,10 +140,17 @@ def _configure_qbittorrent(ctx: IntegrationContext, state: IntegrationState) -> 
     try:
         configured = _retry(ctx, "qBittorrent credentials", apply_credentials, exceptions=(QbitClientError,))
         if configured and media_dir_value:
+            media_dir = Path(media_dir_value)
+            completed_dir = media_dir / "downloads" / "completed"
+            category_paths = {
+                ctx.env.get(target.category_env, target.default_category):
+                    completed_dir / ctx.env.get(target.category_env, target.default_category)
+                for target in ARR_TARGETS
+            }
             _retry(
                 ctx,
                 "qBittorrent storage layout",
-                lambda: client.ensure_storage_layout(Path(media_dir_value)),
+                lambda: client.ensure_storage_layout(media_dir, category_paths=category_paths),
                 exceptions=(QbitClientError,),
             )
         pf_status, pf_detail = ("skipped", "")
@@ -209,9 +216,15 @@ def _configure_arr_clients(ctx: IntegrationContext, state: IntegrationState) -> 
                 lambda: arr_client.ensure_root_folder(media_root / target.media_subdir),
                 exceptions=(ArrClientError,),
             )
+            _retry(
+                ctx,
+                f"{target.name} hardlink imports",
+                arr_client.ensure_hardlink_imports,
+                exceptions=(ArrClientError,),
+            )
         except ArrClientError as exc:
             raise IntegrationError(str(exc)) from exc
-    return "done", "Download clients and root folders updated"
+    return "done", "Download clients, root folders, and hardlink imports updated"
 
 
 def _configure_prowlarr_applications(ctx: IntegrationContext, state: IntegrationState) -> tuple[str, str]:

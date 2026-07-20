@@ -7,7 +7,7 @@ import logging
 import subprocess
 import time
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Mapping, Optional, Set
 
 import requests
 from rich.console import Console
@@ -54,7 +54,7 @@ class QbitClient:
                     "web_ui_password": desired_password,
                 }
             )
-            if not self._attempt_login(desired_username, desired_password):
+            if not self._attempt_login(desired_username, desired_password) and not self._has_api_access():
                 raise QbitClientError("Failed to re-authenticate with qBittorrent after updating credentials.")
 
         subnet_whitelist = "127.0.0.1/32\n172.18.0.0/16\n172.19.0.0/16"
@@ -73,8 +73,12 @@ class QbitClient:
         self.console.print("[green]qBittorrent:[/] Credentials synchronized and LAN bypass configured")
         return True
 
-    def ensure_storage_layout(self, media_dir: Path) -> None:
-        """Configure standard save paths, temp paths, torrent export dirs, and categories."""
+    def ensure_storage_layout(
+        self,
+        media_dir: Path,
+        category_paths: Optional[Mapping[str, Path]] = None,
+    ) -> None:
+        """Configure standard save paths, temp paths, and categories."""
         downloads_root = media_dir / "downloads"
         incomplete_dir = downloads_root / "incomplete"
         completed_dir = downloads_root / "completed"
@@ -83,8 +87,8 @@ class QbitClient:
             "save_path": str(completed_dir),
             "temp_path_enabled": True,
             "temp_path": str(incomplete_dir),
-            "export_dir": str(incomplete_dir / "torrents"),
-            "export_dir_fin": str(completed_dir / "torrents"),
+            "export_dir": "",
+            "export_dir_fin": "",
             "auto_tmm_enabled": True,
             "category_changed_tmm_enabled": True,
             "save_path_changed_tmm_enabled": True,
@@ -95,18 +99,57 @@ class QbitClient:
             "pex": False,
             "lsd": False,
         }
-        category_paths = {
-            "movies": completed_dir / "movies",
-            "tv": completed_dir / "tv",
-        }
+        desired_categories = dict(category_paths or {})
 
         if self.dry_run:
             self.console.print("[magenta][dry-run][/magenta] qBittorrent: would update download paths and categories")
             return
 
         self._set_preferences(preferences)
-        self._ensure_categories(category_paths)
+        self._ensure_categories(desired_categories)
         self.console.print("[green]qBittorrent:[/] Download paths and categories configured")
+
+    def authenticate(self, username: Optional[str], password: Optional[str]) -> None:
+        """Authenticate for read-only maintenance operations."""
+        success, _ = self._establish_session(username, password)
+        if not success:
+            raise QbitClientError("Unable to authenticate with qBittorrent.")
+
+    def list_managed_files(self, category: Optional[str] = None) -> Set[Path]:
+        """Return every payload path currently tracked by qBittorrent."""
+        params = {"category": category} if category else None
+        try:
+            response = self.session.get(
+                f"{self.base_url}/api/v2/torrents/info",
+                params=params,
+                timeout=10,
+            )
+            response.raise_for_status()
+            torrents = response.json() or []
+        except (requests.RequestException, ValueError) as exc:
+            raise QbitClientError(f"Failed to fetch qBittorrent torrents: {exc}") from exc
+
+        managed_files: Set[Path] = set()
+        for torrent in torrents:
+            info_hash = torrent.get("hash")
+            save_path = torrent.get("save_path")
+            if not info_hash or not save_path:
+                continue
+            try:
+                response = self.session.get(
+                    f"{self.base_url}/api/v2/torrents/files",
+                    params={"hash": info_hash},
+                    timeout=10,
+                )
+                response.raise_for_status()
+                files = response.json() or []
+            except (requests.RequestException, ValueError) as exc:
+                raise QbitClientError(f"Failed to fetch files for torrent {info_hash}: {exc}") from exc
+            for file_info in files:
+                name = file_info.get("name")
+                if name:
+                    managed_files.add(Path(save_path) / name)
+        return managed_files
 
     def ensure_listen_port(self, listen_port: int) -> None:
         """Set a specific qBittorrent listen port and disable random port selection."""
@@ -137,6 +180,16 @@ class QbitClient:
             return success
         except requests.RequestException as exc:
             LOGGER.debug("Login request failed: %s", exc)
+            return False
+
+    def _has_api_access(self) -> bool:
+        if self.dry_run:
+            return True
+        try:
+            response = self.session.get(f"{self.base_url}/api/v2/app/preferences", timeout=5)
+            response.raise_for_status()
+            return isinstance(response.json(), dict)
+        except (requests.RequestException, ValueError):
             return False
 
     def _set_preferences(self, preferences: dict) -> None:
@@ -188,6 +241,9 @@ class QbitClient:
         desired_username: Optional[str],
         desired_password: Optional[str],
     ) -> tuple[bool, Optional[str]]:
+        if self._has_api_access():
+            return True, "local API bypass"
+
         attempts = 10
         delay = 3
         for attempt in range(1, attempts + 1):

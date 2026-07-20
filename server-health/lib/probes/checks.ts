@@ -3,7 +3,7 @@
  */
 
 import { dockerInspect, getContainerLogs, getContainerImageAge } from '../docker';
-import { MEDIA_DIR } from '../config';
+import { MEDIA_DIR, RADARR_QBIT_CATEGORY, SONARR_QBIT_CATEGORY } from '../config';
 import { httpGet, arrHeaders, parseJson } from './http';
 import type { CheckResult } from './types';
 
@@ -17,10 +17,43 @@ function summarizeNames(items: Array<unknown>): string {
     .join(', ');
 }
 
+interface ArrDownloadClient {
+  enable?: unknown;
+  fields?: unknown;
+  implementation?: unknown;
+  name?: unknown;
+}
+
+function isEnabledArrDownloadClient(value: unknown): value is ArrDownloadClient {
+  return value !== null && typeof value === 'object' && 'enable' in value && value.enable === true;
+}
+
+function qbitCategory(client: ArrDownloadClient): string | null {
+  if (client.implementation !== 'QBittorrent' || !Array.isArray(client.fields)) return null;
+  for (const field of client.fields as Array<unknown>) {
+    if (
+      field !== null
+      && typeof field === 'object'
+      && 'name' in field
+      && (field.name === 'tvCategory' || field.name === 'movieCategory' || field.name === 'category')
+      && 'value' in field
+      && typeof field.value === 'string'
+    ) {
+      return field.value;
+    }
+  }
+  return null;
+}
+
 /**
  * Generic check for *arr service download clients
  */
-async function checkArrDownloadClients(label: string, url: string | undefined, apiKey: string | null) {
+async function checkArrDownloadClients(
+  label: string,
+  url: string | undefined,
+  apiKey: string | null,
+  expectedCategory: string,
+) {
   if (url === undefined) return { name: label, ok: false, detail: 'service URL unavailable' };
   if (apiKey === null) return { name: label, ok: false, detail: 'API key unavailable' };
 
@@ -32,7 +65,7 @@ async function checkArrDownloadClients(label: string, url: string | undefined, a
 
   const enabled = parseJson(response.out, (data) =>
     Array.isArray(data)
-      ? data.filter(client => (client as { enable?: unknown }).enable === true)
+      ? data.filter(isEnabledArrDownloadClient)
       : null
   );
 
@@ -40,13 +73,22 @@ async function checkArrDownloadClients(label: string, url: string | undefined, a
     return { name: label, ok: false, detail: 'failed to parse response' };
   }
 
-  const detail = enabled.length > 0
-    ? summarizeNames(enabled)
-    : 'no enabled clients';
+  if (enabled.length === 0) {
+    return { name: label, ok: false, detail: 'no enabled clients' };
+  }
+
+  const qbitCategories = enabled
+    .map(qbitCategory)
+    .filter((category): category is string => category !== null);
+
+  const categoryMatches = qbitCategories.includes(expectedCategory);
+  const detail = categoryMatches
+    ? `${summarizeNames(enabled)} (${expectedCategory})`
+    : `expected qBittorrent category ${expectedCategory}; found ${qbitCategories.length > 0 ? qbitCategories.join(', ') : 'none'}`;
 
   return {
     name: label,
-    ok: enabled.length > 0,
+    ok: categoryMatches,
     detail,
   };
 }
@@ -55,14 +97,14 @@ async function checkArrDownloadClients(label: string, url: string | undefined, a
  * Check Sonarr download clients
  */
 export async function checkSonarrDownloadClients(url: string | undefined, apiKey: string | null): Promise<CheckResult> {
-  return checkArrDownloadClients('Sonarr download clients', url, apiKey);
+  return checkArrDownloadClients('Sonarr download clients', url, apiKey, SONARR_QBIT_CATEGORY);
 }
 
 /**
  * Check Radarr download clients
  */
 export async function checkRadarrDownloadClients(url: string | undefined, apiKey: string | null): Promise<CheckResult> {
-  return checkArrDownloadClients('Radarr download clients', url, apiKey);
+  return checkArrDownloadClients('Radarr download clients', url, apiKey, RADARR_QBIT_CATEGORY);
 }
 
 /**
