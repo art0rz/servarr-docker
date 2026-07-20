@@ -50,7 +50,23 @@ class ArrClient:
 
         clients = self._request("GET", "/api/v3/downloadclient").json()
         existing = self._find_qbit_client(clients, config)
-        payload = self._build_qbit_payload(config)
+        qbit_clients = [client for client in clients if client.get("implementation") == "QBittorrent"]
+        if existing is None and qbit_clients:
+            categories = sorted(
+                {
+                    str(fields.get(self._category_field(fields)) or "<empty>")
+                    for client in qbit_clients
+                    for fields in [
+                        {field["name"]: field.get("value") for field in client.get("fields", [])}
+                    ]
+                }
+            )
+            raise ArrClientError(
+                f"{self.name}: refusing to replace qBittorrent client category "
+                f"{', '.join(categories)} with {config.category}; migrate torrents or set the category explicitly"
+            )
+
+        payload = self._build_qbit_payload(config, existing=existing)
 
         if existing:
             payload["id"] = existing["id"]
@@ -58,6 +74,21 @@ class ArrClient:
         else:
             self._request("POST", "/api/v3/downloadclient", json=payload)
         self.console.print(f"[green]{self.name}:[/] qBittorrent download client synchronized")
+
+    def ensure_hardlink_imports(self) -> None:
+        """Ensure completed torrent imports use hardlinks when possible."""
+        if self.dry_run:
+            self.console.print(f"[magenta][dry-run][/magenta] {self.name}: would enable hardlink imports")
+            return
+
+        media_management = self._request("GET", "/api/v3/config/mediamanagement").json()
+        if media_management.get("copyUsingHardlinks") is True:
+            return
+
+        payload = copy.deepcopy(media_management)
+        payload["copyUsingHardlinks"] = True
+        self._request("PUT", "/api/v3/config/mediamanagement", json=payload)
+        self.console.print(f"[green]{self.name}:[/] Hardlink imports enabled")
 
     def ensure_ui_credentials(self, username: Optional[str], password: Optional[str]) -> None:
         """Ensure the Arr UI requires login with the shared credentials."""
@@ -122,8 +153,12 @@ class ArrClient:
                 return copy.deepcopy(schema)
         raise ArrClientError(f"{self.name}: qBittorrent schema not found")
 
-    def _build_qbit_payload(self, config: QbittorrentConfig) -> Dict[str, Any]:
-        schema = self._fetch_qbit_schema()
+    def _build_qbit_payload(
+        self,
+        config: QbittorrentConfig,
+        existing: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        schema = copy.deepcopy(existing) if existing is not None else self._fetch_qbit_schema()
         fields = {field["name"]: field for field in schema.get("fields", [])}
 
         def set_field(name: str, value: Any) -> None:
@@ -132,11 +167,13 @@ class ArrClient:
             else:
                 fields[name] = {"name": name, "value": value}
 
+        category_field = self._category_field(fields)
+
         set_field("host", config.host)
         set_field("port", config.port)
         set_field("username", config.username)
         set_field("password", config.password)
-        set_field("category", config.category)
+        set_field(category_field, config.category)
         set_field("useSsl", False)
         set_field("urlBase", "")
         set_field("tlsCertPath", "")
@@ -146,28 +183,24 @@ class ArrClient:
         set_field("autoTmm", False)
 
         schema["fields"] = list(fields.values())
-        schema.update(
-            {
-                "name": "qBittorrent",
-                "enable": True,
-                "protocol": "torrent",
-                "priority": 1,
-                "removeCompletedDownloads": False,
-                "removeFailedDownloads": False,
-            }
-        )
+        schema.update({"name": "qBittorrent", "enable": True, "protocol": "torrent", "priority": 1})
+        schema["removeFailedDownloads"] = True
+        if existing is None:
+            schema["removeCompletedDownloads"] = False
         return schema
 
     def _find_qbit_client(self, clients: List[Dict[str, Any]], config: QbittorrentConfig) -> Optional[Dict[str, Any]]:
-        fallback = None
         for client in clients:
             if client.get("implementation") != "QBittorrent":
                 continue
             fields = {field["name"]: field.get("value") for field in client.get("fields", [])}
-            host = fields.get("host")
-            category = fields.get("category")
-            if host == config.host and category == config.category:
+            category = fields.get(self._category_field(fields))
+            if category == config.category:
                 return client
-            if fallback is None:
-                fallback = client
-        return fallback
+        return None
+
+    def _category_field(self, fields: Dict[str, Any]) -> str:
+        for name in ("tvCategory", "movieCategory", "category"):
+            if name in fields:
+                return name
+        return "tvCategory" if self.name.casefold() == "sonarr" else "movieCategory"

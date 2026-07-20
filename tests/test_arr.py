@@ -1,9 +1,10 @@
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from rich.console import Console
 
-from servarr_bootstrap.services.arr import ArrClient
+from servarr_bootstrap.services.arr import ArrClient, ArrClientError, QbittorrentConfig
 
 
 class FakeResponse:
@@ -67,6 +68,74 @@ class ArrClientTests(unittest.TestCase):
 
         client._request = fake_request  # type: ignore[assignment]
         client.ensure_ui_credentials("user", "pass")
+
+    def test_refuses_to_replace_mismatched_qbittorrent_category(self):
+        client = ArrClient("Sonarr", "http://localhost:8989", "apikey", self.console, dry_run=False)
+        existing = {
+            "id": 1,
+            "implementation": "QBittorrent",
+            "fields": [
+                {"name": "host", "value": "qbittorrent"},
+                {"name": "tvCategory", "value": "legacy-tv"},
+            ],
+        }
+        client._request = lambda method, path, **kwargs: FakeResponse([existing])  # type: ignore[assignment]
+
+        with self.assertRaisesRegex(ArrClientError, "refusing to replace"):
+            client.ensure_qbittorrent_download_client(
+                QbittorrentConfig("qbittorrent", 8080, "user", "pass", "tv-sonarr")
+            )
+
+    def test_existing_qbittorrent_completed_policy_is_preserved_and_failed_cleanup_enabled(self):
+        client = ArrClient("Radarr", "http://localhost:7878", "apikey", self.console, dry_run=False)
+        existing = {
+            "id": 7,
+            "implementation": "QBittorrent",
+            "removeCompletedDownloads": True,
+            "removeFailedDownloads": False,
+            "fields": [
+                {"name": "host", "value": "old-host"},
+                {"name": "movieCategory", "value": "radarr"},
+            ],
+        }
+
+        payload = client._build_qbit_payload(
+            QbittorrentConfig("gluetun", 8080, "user", "pass", "radarr"),
+            existing=existing,
+        )
+
+        fields = {field["name"]: field["value"] for field in payload["fields"]}
+        self.assertEqual(fields["host"], "gluetun")
+        self.assertEqual(fields["movieCategory"], "radarr")
+        self.assertTrue(payload["removeCompletedDownloads"])
+        self.assertTrue(payload["removeFailedDownloads"])
+
+    def test_new_qbittorrent_client_removes_failed_downloads_only(self):
+        client = ArrClient("Radarr", "http://localhost:7878", "apikey", self.console, dry_run=False)
+        schema = {"implementation": "QBittorrent", "fields": []}
+        with patch.object(client, "_fetch_qbit_schema", return_value=schema):
+            payload = client._build_qbit_payload(
+                QbittorrentConfig("qbittorrent", 8080, "user", "pass", "radarr")
+            )
+
+        self.assertFalse(payload["removeCompletedDownloads"])
+        self.assertTrue(payload["removeFailedDownloads"])
+
+    def test_ensure_hardlink_imports_updates_media_management(self):
+        client = ArrClient("Sonarr", "http://localhost:8989", "apikey", self.console, dry_run=False)
+        calls = []
+
+        def fake_request(method, path, **kwargs):
+            calls.append((method, path, kwargs))
+            if method == "GET":
+                return FakeResponse({"id": 1, "copyUsingHardlinks": False, "recycleBin": ""})
+            return FakeResponse(kwargs["json"])
+
+        client._request = fake_request  # type: ignore[assignment]
+        client.ensure_hardlink_imports()
+
+        self.assertEqual(calls[1][0:2], ("PUT", "/api/v3/config/mediamanagement"))
+        self.assertTrue(calls[1][2]["json"]["copyUsingHardlinks"])
 
 
 if __name__ == "__main__":

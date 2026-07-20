@@ -243,6 +243,29 @@ services:
     labels:
       - com.centurylinklabs.watchtower.enable=true
 
+  media-audit:
+    build:
+      context: .
+      dockerfile: Dockerfile.media-audit
+    container_name: media-audit
+    networks:
+      - default
+      - media
+    environment:
+      - TZ=${TZ}
+      - USE_VPN=${USE_VPN:-true}
+      - MEDIA_DIR=${MEDIA_DIR}
+      - QBIT_WEBUI=${QBIT_WEBUI:-8080}
+      - SERVARR_USERNAME=${SERVARR_USERNAME}
+      - SERVARR_PASSWORD=${SERVARR_PASSWORD}
+      - CROSS_SEED_QBIT_CATEGORY=${CROSS_SEED_QBIT_CATEGORY:-cross-seed-link}
+      - MEDIA_AUDIT_INTERVAL_SECONDS=${MEDIA_AUDIT_INTERVAL_SECONDS:-900}
+      - MEDIA_AUDIT_MINIMUM_AGE_HOURS=${MEDIA_AUDIT_MINIMUM_AGE_HOURS:-24}
+      - MEDIA_AUDIT_PRUNE=${MEDIA_AUDIT_PRUNE:-true}
+    volumes:
+      - ${MEDIA_DIR}/downloads/cross-seeds:${MEDIA_DIR}/downloads/cross-seeds
+    restart: unless-stopped
+
   flaresolverr:
     image: ghcr.io/flaresolverr/flaresolverr:latest
     container_name: flaresolverr
@@ -309,6 +332,8 @@ services:
       - COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-servarr}
       - SONARR_PORT=${SONARR_PORT:-8989}
       - RADARR_PORT=${RADARR_PORT:-7878}
+      - SONARR_QBIT_CATEGORY=${SONARR_QBIT_CATEGORY:-tv-sonarr}
+      - RADARR_QBIT_CATEGORY=${RADARR_QBIT_CATEGORY:-radarr}
       - PROWLARR_PORT=${PROWLARR_PORT:-9696}
       - BAZARR_PORT=${BAZARR_PORT:-6767}
       - CROSS_SEED_PORT=${CROSS_SEED_PORT:-2468}

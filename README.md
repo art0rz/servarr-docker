@@ -284,7 +284,7 @@ After running the bootstrap script, follow these steps to configure all services
    - Go to **Settings** → **Download Clients** → **Add** → **qBittorrent**
    - **Host**: `qbittorrent` (or `gluetun` if using VPN)
    - **Port**: `8080`
-   - **Category**: `tv` (recommended)
+   - **Category**: `tv-sonarr` (bootstrap default)
    - Click **Test** then **Save**
 
 4. **Configure media paths:**
@@ -313,7 +313,7 @@ After running the bootstrap script, follow these steps to configure all services
    - Go to **Settings** → **Download Clients** → **Add** → **qBittorrent**
    - **Host**: `qbittorrent` (or `gluetun` if using VPN)
    - **Port**: `8080`
-   - **Category**: `movies` (recommended)
+   - **Category**: `radarr` (bootstrap default)
    - Click **Test** then **Save**
 
 4. **Configure media paths:**
@@ -360,8 +360,34 @@ After running the bootstrap script, follow these steps to configure all services
    - Go to **Settings** → **Downloads**
    - **Default Save Path**: `/mnt/media/downloads/completed`
    - **Category paths**:
-     - `tv`: `/mnt/media/downloads/completed/tv`
-     - `movies`: `/mnt/media/downloads/completed/movies`
+     - `tv-sonarr`: `/mnt/media/downloads/completed/tv-sonarr`
+     - `radarr`: `/mnt/media/downloads/completed/radarr`
+
+   Sonarr and Radarr import completed torrents using hardlinks. Keep downloads and libraries under the same `MEDIA_DIR` filesystem so imports do not consume a second copy of the media file.
+
+### Audit stale cross-seed links
+
+Cross-seed hardlinks can outlive their qBittorrent records if torrents are removed without deleting their files. Audit aged links without changing anything:
+
+```bash
+python -m servarr_bootstrap media-audit
+```
+
+Prune only links that are at least 24 hours old and absent from qBittorrent:
+
+```bash
+python -m servarr_bootstrap media-audit --prune-cross-seed
+```
+
+The installed `media-audit` sidecar runs this prune automatically every 15 minutes. It only queries the qBittorrent `cross-seed-link` category and ignores files newer than 24 hours, which avoids racing active injections. Configure it in `.env`:
+
+```dotenv
+MEDIA_AUDIT_INTERVAL_SECONDS=900
+MEDIA_AUDIT_MINIMUM_AGE_HOURS=24
+MEDIA_AUDIT_PRUNE=true
+```
+
+The minimum supported interval is 60 seconds. A one-minute interval is possible, but 15 minutes is recommended to avoid unnecessary qBittorrent API traffic.
 
 3. **Authentication bypass is pre-configured** for:
    - Localhost (127.0.0.1)

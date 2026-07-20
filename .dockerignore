@@ -1,0 +1,7 @@
+*
+!Dockerfile.media-audit
+!requirements.txt
+!servarr_bootstrap/
+!servarr_bootstrap/**
+!scripts/
+!scripts/media-audit-loop.sh

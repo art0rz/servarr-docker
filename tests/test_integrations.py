@@ -51,11 +51,17 @@ class IntegrationConfigureTests(unittest.TestCase):
                 retry.side_effect = lambda ctx_arg, label, func, **kwargs: func()
                 result = _configure_arr_clients(ctx, state)
 
-            self.assertEqual(result, ("done", "Download clients and root folders updated"))
+            self.assertEqual(result, ("done", "Download clients, root folders, and hardlink imports updated"))
             self.assertEqual(state.arr_api_keys["sonarr"], "sonarr")
             self.assertEqual(state.arr_api_keys["radarr"], "radarr")
-            self.assertEqual(retry.call_count, 4)
+            self.assertEqual(retry.call_count, 6)
             arr_client.assert_called()
+
+            categories = [
+                call.args[0].category
+                for call in arr_client.return_value.ensure_qbittorrent_download_client.call_args_list
+            ]
+            self.assertEqual(categories, ["tv-sonarr", "radarr"])
 
     def test_configure_qbittorrent_runs_credential_sync_and_port_forward(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -80,6 +86,14 @@ class IntegrationConfigureTests(unittest.TestCase):
             self.assertIn("Credentials", detail)
             self.assertTrue(instance.ensure_credentials.called)
             self.assertTrue(instance.ensure_storage_layout.called)
+            _, storage_kwargs = instance.ensure_storage_layout.call_args
+            self.assertEqual(
+                storage_kwargs["category_paths"],
+                {
+                    "tv-sonarr": Path("/data/media/downloads/completed/tv-sonarr"),
+                    "radarr": Path("/data/media/downloads/completed/radarr"),
+                },
+            )
             sync.assert_called_once()
             self.assertEqual(retry.call_count, 2)
 

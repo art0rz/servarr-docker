@@ -19,7 +19,9 @@ from rich.table import Table
 from .cleaner import CleanError, CleanPlan, perform_clean
 from .config import ConfigError, RuntimeContext, RuntimeOptions, build_runtime_context
 from .env_setup import default_env_values, interactive_env_setup, ensure_quickstart_env
+from .media_audit import audit_cross_seed_links, prune_cross_seed_links
 from .sanity import render_report, run_sanity_scan
+from .services.qbittorrent import QbitClient, QbitClientError
 from .setup_tasks import SetupError, perform_setup
 from .tasks.integrations import IntegrationError, run_integration_tasks
 from .utils.progress import ProgressStep, ProgressTracker
@@ -243,6 +245,66 @@ def check(
         _run_sanity_phase(runtime, ctx.obj.get("log_path"))
 
 
+@APP.command("media-audit")
+def media_audit(
+    ctx: typer.Context,
+    prune_cross_seed: bool = typer.Option(
+        False,
+        "--prune-cross-seed",
+        help="Remove aged cross-seed files that qBittorrent no longer tracks.",
+    ),
+    minimum_age_hours: int = typer.Option(
+        24,
+        "--minimum-age-hours",
+        min=1,
+        help="Ignore newer files to avoid racing an active cross-seed injection.",
+    ),
+    force: bool = typer.Option(False, "--force", "-f", help="Skip the prune confirmation."),
+) -> None:
+    """Audit cross-seed links against qBittorrent's live file inventory."""
+    runtime = _ensure_runtime_context(ctx, require_credentials=True)
+    env = runtime.env.merged
+    qbit_host = env.get("QBIT_HOST", "127.0.0.1")
+    qbit_port = int(env.get("QBIT_WEBUI", "8080"))
+    qbit_category = env.get("CROSS_SEED_QBIT_CATEGORY", "cross-seed-link")
+    client = QbitClient(f"http://{qbit_host}:{qbit_port}", CONSOLE, dry_run=False)
+    try:
+        client.authenticate(runtime.credentials.username, runtime.credentials.password)
+        managed_files = client.list_managed_files(category=qbit_category)
+    except QbitClientError as exc:
+        CONSOLE.print(f"[bold red]Media audit failed:[/bold red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    media_dir = Path(env.get("MEDIA_DIR", "/mnt/media"))
+    link_dir = media_dir / "downloads" / "cross-seeds"
+    audit = audit_cross_seed_links(
+        link_dir,
+        managed_files,
+        minimum_age_hours=minimum_age_hours,
+    )
+    table = Table(title="Cross-Seed Link Audit", show_header=False)
+    table.add_row("Unmanaged files", str(len(audit.stale_files)))
+    table.add_row("Logical size", _format_bytes(audit.logical_bytes))
+    table.add_row("Immediately recoverable", _format_bytes(audit.recoverable_bytes))
+    table.add_row("Minimum age", f"{minimum_age_hours} hours")
+    CONSOLE.print(table)
+
+    if not prune_cross_seed or not audit.stale_files:
+        return
+    if runtime.options.dry_run:
+        CONSOLE.print("[cyan][dry-run][/cyan] Cross-seed links were not removed.")
+        return
+    if runtime.options.non_interactive and not force:
+        CONSOLE.print("[bold red]Non-interactive pruning requires --force.[/bold red]")
+        raise typer.Exit(code=2)
+    if not force and not typer.confirm(f"Remove {len(audit.stale_files)} stale cross-seed files?", default=False):
+        CONSOLE.print("[yellow]Cross-seed pruning aborted.[/yellow]")
+        return
+
+    removed = prune_cross_seed_links(link_dir, audit.stale_files)
+    CONSOLE.print(f"[green]Cross-Seed:[/] Removed {removed} stale files.")
+
+
 @APP.command()
 def clean(
     ctx: typer.Context,
@@ -426,6 +488,17 @@ def _hint_for_exception(exc: Exception) -> Optional[str]:
         if needle in message:
             return hint
     return None
+
+
+def _format_bytes(value: int) -> str:
+    size = float(value)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if size < 1024 or unit == "TiB":
+            return f"{size:.2f} {unit}"
+        size /= 1024
+    return f"{size:.2f} TiB"
+
+
 def _run_sanity_phase(runtime: RuntimeContext, log_path: Optional[str]) -> None:
     """Execute the sanity scan and render results, handling failures uniformly."""
     try:
