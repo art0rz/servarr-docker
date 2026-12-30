@@ -4,16 +4,21 @@ from typer.testing import CliRunner
 
 from stack import __main__ as cli
 from stack.config import Config, defaults, write
-from stack.services import render
+from stack.services import REGISTRY, render
 
 
 def test_defaults(tmp_path):
-    doc = render(tmp_path, defaults())
+    cfg = defaults()
+    assert cfg.dashboard_port == 3000
+    for name, service in cfg.services.items():
+        assert service.port == (REGISTRY[name].port or None)
+    doc = render(tmp_path, cfg)
     assert doc["name"] == "servarr"
     assert "qbittorrent" not in doc["services"]
-    for service in doc["services"].values():
+    for name, service in doc["services"].items():
         assert "container_name" not in service
-        assert service["ports"][0].startswith("127.0.0.1:2")
+        port = REGISTRY[name].port
+        assert service["ports"] == [f"127.0.0.1:{port}:{port}"]
         assert all(mount.startswith(str(tmp_path)) for mount in service["volumes"])
 
 
@@ -25,7 +30,7 @@ def test_port(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "services", [{}, {"bad": {}}, {"radarr": {"port": 28989}, "sonarr": {}}]
+    "services", [{}, {"bad": {}}, {"radarr": {"port": 8989}, "sonarr": {}}]
 )
 def test_invalid(services):
     with pytest.raises(ValueError):
@@ -43,7 +48,7 @@ def test_vpn(tmp_path):
     services = doc["services"]
     assert services["qbittorrent"]["network_mode"] == "service:gluetun"
     assert "ports" not in services["qbittorrent"]
-    assert services["gluetun"]["ports"] == ["127.0.0.1:28080:28080"]
+    assert services["gluetun"]["ports"] == ["127.0.0.1:8080:8080"]
     write(tmp_path / "compose.yaml", doc)
     cli.compose("config", "--quiet", file=tmp_path / "compose.yaml")
 
@@ -87,13 +92,14 @@ def test_lifecycle(tmp_path, monkeypatch):
 def test_import_excludes_sensitive_settings(tmp_path):
     source = tmp_path / ".env"
     source.write_text(
-        "PUID=456\nSONARR_PORT=9011\nMEDIA_DIR=/mnt/production\nOPENVPN_PASSWORD=hidden\n"
+        "PUID=456\nHEALTH_PORT=3001\nSONARR_PORT=9011\nMEDIA_DIR=/mnt/production\nOPENVPN_PASSWORD=hidden\n"
     )
     result = CliRunner().invoke(cli.app, ["import-env", str(source)])
     assert result.exit_code == 0
     cfg = Config.model_validate(yaml.safe_load(result.stdout))
     assert cfg.uid == 456
-    assert cfg.services["sonarr"].port == 29011
+    assert cfg.services["sonarr"].port == 9011
+    assert cfg.dashboard_port == 3001
     assert not cfg.services["qbittorrent"].enabled
     assert "hidden" not in result.stdout and "production" not in result.stdout
 

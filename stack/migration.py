@@ -16,6 +16,8 @@ def import_settings(path):
     for key, field in (("PUID", "uid"), ("PGID", "gid")):
         if old.get(key):
             new[field] = int(old[key])
+    if old.get("HEALTH_PORT"):
+        new["dashboard_port"] = int(old["HEALTH_PORT"])
     if old.get("TZ"):
         new["timezone"] = old["TZ"]
     for name, item in new["services"].items():
@@ -25,7 +27,7 @@ def import_settings(path):
             else name.upper().replace("-", "_") + "_PORT"
         )
         if item["port"] and old.get(key):
-            item["port"] = int(old[key]) + 20000
+            item["port"] = int(old[key])
     return Config.model_validate(new)
 
 

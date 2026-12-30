@@ -29,7 +29,7 @@ class Config(Model):
     qbit_username: str = Field(default="admin", min_length=1)
     media_root: str | None = None
     publish_lan: bool = False
-    dashboard_port: int = Field(default=23000, ge=1024, le=65535)
+    dashboard_port: int = Field(default=3000, ge=1024, le=65535)
     preserve_integrations: bool = False
     low_power: bool = True
     quarantine_after_hours: int | None = Field(default=None, ge=24)
@@ -81,7 +81,7 @@ class Config(Model):
                 raise ValueError(f"Unknown service {name}")
             internal = REGISTRY[name].port
             if internal and opt.port is None:
-                opt.port = internal + 20000
+                opt.port = internal
             if not internal and opt.port:
                 raise ValueError(f"{name} has no HTTP port")
             if opt.enabled and opt.port:

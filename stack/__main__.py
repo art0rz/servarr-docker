@@ -59,7 +59,7 @@ def init(interactive: bool = False):
 
 @app.command()
 def import_env(source: Annotated[Path, typer.Argument(exists=True, dir_okay=False)]):
-    """Preview v1 UID, GID, timezone and offset ports. Excludes media, VPN and credentials."""
+    """Preview v1 UID, GID, timezone and published ports. Excludes media, VPN and credentials."""
     from .migration import import_settings
 
     typer.echo(yaml.safe_dump(import_settings(source).model_dump(), sort_keys=False))

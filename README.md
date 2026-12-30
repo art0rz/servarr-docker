@@ -31,15 +31,15 @@ without a torrent client or VPN. All HTTP ports bind to loopback.
 
 | Service | Host port | How to start |
 | --- | ---: | --- |
-| Dashboard | 23000 | Run `./servarr dashboard` or install the user services |
-| Sonarr | 28989 | Enabled by default |
-| Radarr | 27878 | Enabled by default |
-| Prowlarr | 29696 | Enabled by default |
-| Emby | 28096 | Enabled by default |
-| qBittorrent | 28080 | Optional |
-| Bazarr | 26767 | Optional |
-| Cross-Seed API | 22468 | Optional |
-| FlareSolverr API | 28191 | Optional |
+| Dashboard | 3000 | Run `./servarr dashboard` or install the user services |
+| Sonarr | 8989 | Enabled by default |
+| Radarr | 7878 | Enabled by default |
+| Prowlarr | 9696 | Enabled by default |
+| Emby | 8096 | Enabled by default |
+| qBittorrent | 8080 | Optional |
+| Bazarr | 6767 | Optional |
+| Cross-Seed API | 2468 | Optional |
+| FlareSolverr API | 8191 | Optional |
 
 Complete the applications' first-run prompts and add indexers in Prowlarr.
 With the default storage layout, use `/data/tv` in Sonarr and `/data/movies`
@@ -53,14 +53,14 @@ after editing. If you use the installed dashboard, rerun
 ## Dashboard access
 
 **The dashboard has no login.** Keep it on a trusted network. By default,
-open [the local dashboard](http://127.0.0.1:23000) on the server. For remote
+open [the local dashboard](http://127.0.0.1:3000) on the server. For remote
 access with the default settings, run the following command on your workstation.
 Replace `user@server.example.com` with your SSH destination.
 
 ```bash
-ssh -N -L 23000:127.0.0.1:23000 -L 28989:127.0.0.1:28989 \
-  -L 27878:127.0.0.1:27878 -L 29696:127.0.0.1:29696 \
-  -L 28096:127.0.0.1:28096 user@server.example.com
+ssh -N -L 3000:127.0.0.1:3000 -L 8989:127.0.0.1:8989 \
+  -L 7878:127.0.0.1:7878 -L 9696:127.0.0.1:9696 \
+  -L 8096:127.0.0.1:8096 user@server.example.com
 ```
 
 Open the same local URL on the workstation. Forward each application on
@@ -82,7 +82,7 @@ systemctl --user status servarr-dashboard.service servarr-dashboard-proxy.servic
 journalctl --user -u servarr-dashboard -u servarr-dashboard-proxy -n 40
 ```
 
-From another device, test `http://server.example.com:23000/api/health`
+From another device, test `http://server.example.com:3000/api/health`
 with your own hostname and dashboard port. For Cross-Seed, check
 `/api/ping`. Its root URL can return 404 even when the API is healthy.
 
@@ -191,14 +191,12 @@ changes or operations performed by remote services.
 ## Migration from v1
 
 Replace `/path/to/v1` with the directory containing the old checkout.
-The standard importer offsets ports and leaves optional services disabled.
-To reuse old ports, edit the restored `servarr.yaml` before applying. Set
-`dashboard_port` separately. The `--attach-media` option only changes media
-mounts.
+The importer preserves configured service ports and maps `HEALTH_PORT` to
+`dashboard_port`. Missing ports use the defaults above. Optional services
+remain disabled. The `--attach-media` option only changes media mounts.
 
 1. While v1 is live, run `./servarr import-env /path/to/v1/.env` for a
-   read-only preview. It imports IDs, timezone and published ports offset by
-   20000. Adjust unusually high ports in an offline copy before importing.
+   read-only preview of IDs, timezone and published ports.
 2. Arrange downtime for v1 or use a consistent offline copy with config and
    .env. Keep a separate backup. Never run two writers against the same
    library. The migrator rejects active Docker writers.
