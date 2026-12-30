@@ -3,7 +3,7 @@ import unittest
 
 from rich.console import Console
 
-from servarr_bootstrap.services.bazarr import BazarrClient, LANGUAGE_PROFILE_TAG, ANY_CUTOFF
+from stack.services.bazarr import ANY_CUTOFF, LANGUAGE_PROFILE_TAG, BazarrClient
 
 
 class _FakeResponse:
@@ -43,7 +43,9 @@ class _FakeSession:
 
 class BazarrClientLanguageTests(unittest.TestCase):
     def _build_client(self, session):
-        client = BazarrClient("http://bazarr", "key", Console(record=True), dry_run=False)
+        client = BazarrClient(
+            "http://bazarr", "key", Console(record=True), dry_run=False
+        )
         client.session = session
         return client
 
@@ -97,7 +99,9 @@ class BazarrClientLanguageTests(unittest.TestCase):
         session = _FakeSession(
             {
                 profiles_url: lambda: existing_profiles,
-                languages_url: lambda: [{"code2": "es", "enabled": True, "name": "Spanish"}],
+                languages_url: lambda: [
+                    {"code2": "es", "enabled": True, "name": "Spanish"}
+                ],
             }
         )
         client = self._build_client(session)
@@ -112,17 +116,31 @@ class BazarrClientLanguageTests(unittest.TestCase):
         enabled_values = [value for key, value in payload if key == "languages-enabled"]
         self.assertCountEqual(enabled_values, ["en", "es"])
 
-        profiles_payload = next(value for key, value in payload if key == "languages-profiles")
+        profiles_payload = next(
+            value for key, value in payload if key == "languages-profiles"
+        )
         updated_profiles = json.loads(profiles_payload)
         self.assertEqual(len(updated_profiles), len(existing_profiles))
 
-        target_profile = next(profile for profile in updated_profiles if profile["tag"] == LANGUAGE_PROFILE_TAG)
+        target_profile = next(
+            profile
+            for profile in updated_profiles
+            if profile["tag"] == LANGUAGE_PROFILE_TAG
+        )
         self.assertEqual(target_profile["profileId"], 3)
         self.assertEqual(len(target_profile["items"]), 2)
         self.assertEqual(target_profile["cutoff"], ANY_CUTOFF)
 
-        serie_default = next(value for key, value in payload if key == "settings-general-serie_default_profile")
-        movie_default = next(value for key, value in payload if key == "settings-general-movie_default_profile")
+        serie_default = next(
+            value
+            for key, value in payload
+            if key == "settings-general-serie_default_profile"
+        )
+        movie_default = next(
+            value
+            for key, value in payload
+            if key == "settings-general-movie_default_profile"
+        )
         self.assertEqual(serie_default, "3")
         self.assertEqual(movie_default, "3")
 
@@ -133,8 +151,8 @@ class BazarrClientLanguageTests(unittest.TestCase):
 
         session = _FakeSession(
             {
-                profiles_url: lambda: [],
-                languages_url: lambda: [],
+                profiles_url: list,
+                languages_url: list,
             }
         )
         client = self._build_client(session)
@@ -147,13 +165,19 @@ class BazarrClientLanguageTests(unittest.TestCase):
         enabled_values = [value for key, value in payload if key == "languages-enabled"]
         self.assertEqual(enabled_values, ["en"])
 
-        profiles_payload = next(value for key, value in payload if key == "languages-profiles")
+        profiles_payload = next(
+            value for key, value in payload if key == "languages-profiles"
+        )
         updated_profiles = json.loads(profiles_payload)
         target_profile = updated_profiles[0]
         self.assertEqual(target_profile["profileId"], 1)
         self.assertEqual(target_profile["tag"], LANGUAGE_PROFILE_TAG)
 
-        serie_default = next(value for key, value in payload if key == "settings-general-serie_default_profile")
+        serie_default = next(
+            value
+            for key, value in payload
+            if key == "settings-general-serie_default_profile"
+        )
         self.assertEqual(serie_default, "1")
 
 

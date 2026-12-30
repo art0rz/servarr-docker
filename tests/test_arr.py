@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from rich.console import Console
 
-from servarr_bootstrap.services.arr import ArrClient, ArrClientError, QbittorrentConfig
+from stack.services.arr import ArrClient, ArrClientError, QbittorrentConfig
 
 
 class FakeResponse:
@@ -18,14 +18,18 @@ class FakeResponse:
 class ArrClientTests(unittest.TestCase):
     def setUp(self):
         self.console = Console(record=True)
-        self.client = ArrClient("Sonarr", "http://localhost:8989", "apikey", self.console, dry_run=True)
+        self.client = ArrClient(
+            "Sonarr", "http://localhost:8989", "apikey", self.console, dry_run=True
+        )
 
     def test_ensure_root_folder_dry_run(self):
         self.client.ensure_root_folder(Path("/mnt/media/tv"))
         # dry run should simply print without hitting API
 
     def test_ensure_root_folder_adds_folder(self):
-        client = ArrClient("Sonarr", "http://localhost:8989", "apikey", self.console, dry_run=False)
+        client = ArrClient(
+            "Sonarr", "http://localhost:8989", "apikey", self.console, dry_run=False
+        )
         calls = []
 
         def fake_request(method, path, **kwargs):
@@ -42,7 +46,9 @@ class ArrClientTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
 
     def test_ensure_root_folder_skips_existing(self):
-        client = ArrClient("Sonarr", "http://localhost:8989", "apikey", self.console, dry_run=False)
+        client = ArrClient(
+            "Sonarr", "http://localhost:8989", "apikey", self.console, dry_run=False
+        )
 
         def fake_request(method, path, **kwargs):
             if method == "GET":
@@ -53,7 +59,9 @@ class ArrClientTests(unittest.TestCase):
         client.ensure_root_folder("/mnt/media/tv")
 
     def test_ensure_ui_credentials_disables_local_auth(self):
-        client = ArrClient("Sonarr", "http://localhost:8989", "apikey", self.console, dry_run=False)
+        client = ArrClient(
+            "Sonarr", "http://localhost:8989", "apikey", self.console, dry_run=False
+        )
 
         def fake_request(method, path, **kwargs):
             if method == "GET" and path == "/api/v3/config/host":
@@ -70,7 +78,9 @@ class ArrClientTests(unittest.TestCase):
         client.ensure_ui_credentials("user", "pass")
 
     def test_refuses_to_replace_mismatched_qbittorrent_category(self):
-        client = ArrClient("Sonarr", "http://localhost:8989", "apikey", self.console, dry_run=False)
+        client = ArrClient(
+            "Sonarr", "http://localhost:8989", "apikey", self.console, dry_run=False
+        )
         existing = {
             "id": 1,
             "implementation": "QBittorrent",
@@ -86,8 +96,12 @@ class ArrClientTests(unittest.TestCase):
                 QbittorrentConfig("qbittorrent", 8080, "user", "pass", "tv-sonarr")
             )
 
-    def test_existing_qbittorrent_completed_policy_is_preserved_and_failed_cleanup_enabled(self):
-        client = ArrClient("Radarr", "http://localhost:7878", "apikey", self.console, dry_run=False)
+    def test_existing_qbittorrent_completed_policy_is_preserved_and_failed_cleanup_enabled(
+        self,
+    ):
+        client = ArrClient(
+            "Radarr", "http://localhost:7878", "apikey", self.console, dry_run=False
+        )
         existing = {
             "id": 7,
             "implementation": "QBittorrent",
@@ -111,7 +125,9 @@ class ArrClientTests(unittest.TestCase):
         self.assertTrue(payload["removeFailedDownloads"])
 
     def test_new_qbittorrent_client_removes_failed_downloads_only(self):
-        client = ArrClient("Radarr", "http://localhost:7878", "apikey", self.console, dry_run=False)
+        client = ArrClient(
+            "Radarr", "http://localhost:7878", "apikey", self.console, dry_run=False
+        )
         schema = {"implementation": "QBittorrent", "fields": []}
         with patch.object(client, "_fetch_qbit_schema", return_value=schema):
             payload = client._build_qbit_payload(
@@ -122,13 +138,17 @@ class ArrClientTests(unittest.TestCase):
         self.assertTrue(payload["removeFailedDownloads"])
 
     def test_ensure_hardlink_imports_updates_media_management(self):
-        client = ArrClient("Sonarr", "http://localhost:8989", "apikey", self.console, dry_run=False)
+        client = ArrClient(
+            "Sonarr", "http://localhost:8989", "apikey", self.console, dry_run=False
+        )
         calls = []
 
         def fake_request(method, path, **kwargs):
             calls.append((method, path, kwargs))
             if method == "GET":
-                return FakeResponse({"id": 1, "copyUsingHardlinks": False, "recycleBin": ""})
+                return FakeResponse(
+                    {"id": 1, "copyUsingHardlinks": False, "recycleBin": ""}
+                )
             return FakeResponse(kwargs["json"])
 
         client._request = fake_request  # type: ignore[assignment]

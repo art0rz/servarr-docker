@@ -1,0 +1,42 @@
+#!/bin/sh
+# Allow capability queries, still images and explicit stream copies.
+input=no
+video=unset
+audio=unset
+encoding=no
+previous=
+for arg do
+    case "$previous" in
+        -c|-codec) video=$arg; audio=$arg ;;
+        -vcodec|-c:v*|-codec:v*) video=$arg ;;
+        -acodec|-c:a*|-codec:a*) audio=$arg ;;
+        -f) format=$arg ;;
+    esac
+    case "$previous" in
+        -acodec|-c:a*|-codec:a*)
+            [ "$arg" = copy ] || [ "${SERVARR_AUDIO_TRANSCODING:-false}" = true ] || encoding=yes ;;
+        -c|-codec|-vcodec|-c:v*|-codec:v*)
+            [ "$arg" = copy ] || encoding=yes ;;
+    esac
+    case "$arg" in
+        -i)
+            # Codec flags before an input select decoders, not output encoders.
+            input=yes; format=; encoding=no; video=unset; audio=unset ;;
+        -an) audio=copy ;;
+        -vn) video=copy ;;
+    esac
+    previous=$arg
+done
+
+if [ "$input" = yes ]; then
+    case "${format-}:$arg" in
+        image2:*|image2pipe:*|*:*.jpg|*:*.jpeg|*:*.png|*:*.webp) ;;
+        *)
+            if [ "$encoding" = yes ] || [ "$video" != copy ] ||
+               { [ "$audio" != copy ] && [ "${SERVARR_AUDIO_TRANSCODING:-false}" != true ]; }; then
+                echo "Emby playback transcoding is disabled" >&2
+                exit 1
+            fi ;;
+    esac
+fi
+exec /bin/ffmpeg.real "$@"

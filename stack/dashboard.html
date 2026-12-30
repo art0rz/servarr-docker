@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Servarr · Overview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101416;color:#f3f6f7;font:15px system-ui,sans-serif;font-variant-numeric:tabular-nums;--line:#30383b;--green:#a4ecb1;--muted:#a3b1b8;--gold:#ffcb83}
+main,header{width:min(1150px,93%);margin:auto}header,.row,.between,nav{display:flex;align-items:center;gap:12px}.between,header{justify-content:space-between}header{height:74px;border-bottom:1px solid var(--line);font-size:19px;font-weight:650}header svg{width:30px}
+h1{font-size:clamp(28px,4vw,40px);margin:29px 0;letter-spacing:-.04em}h2{font-size:17px;margin:0 0 16px}small,footer,summary{font-size:13px;color:var(--muted);font-weight:450}button,select{background:#242b2e;color:inherit;border:1px solid #3c464a;border-radius:8px;cursor:pointer;padding:9px 13px;font:inherit}button:hover,select:hover{border-color:var(--green)}button.active{color:var(--green);background:#253e33;border-color:#457153}
+.cards,.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px}.grid{grid-template-columns:minmax(0,2fr) minmax(265px,1fr);margin:15px 0}.panel,.cards button{background:#191f22;border:1px solid var(--line);border-radius:14px;padding:20px;text-align:left;min-width:0}.cards button.active{border-color:#82cda0;background:#1a2a25}.cards strong{display:block;font-size:clamp(21px,2.4vw,29px);margin:9px 0 5px;font-weight:570;letter-spacing:-.04em}.chart{height:174px;width:100%;margin:12px 0 5px;display:block}.tag{color:var(--green);font-size:13px;background:#23382d;border-radius:20px;padding:6px 12px}.warn,.off{color:var(--gold)}.off{background:#392e21}article{padding:14px 0;border-top:1px solid var(--line)}article:last-child{padding-bottom:0}a{color:inherit;text-decoration:none}a:hover{color:var(--green);text-decoration:underline}.svc{display:grid;grid-template-columns:1fr 1.3fr 1fr auto;align-items:center;gap:10px}i{height:8px;width:8px;display:inline-block;background:var(--green);border-radius:50%;margin-right:9px}.bad{background:var(--gold)}.ticks{display:flex;gap:2px;justify-content:flex-end;height:18px}.ticks div{width:4px;border-radius:2px;background:#71c58f}.ticks .bad{background:var(--gold)}.svc b{font-weight:550}.svc a{font-size:14px;color:var(--muted);text-align:right}.note{font-size:14px;color:var(--muted);line-height:1.55}.note strong{color:#e5efee}footer{margin:20px 0 30px}summary{cursor:pointer}code{overflow-wrap:anywhere}#notice{color:var(--gold)}nav{gap:5px}nav button{font-size:13px;padding:6px 10px}
+@media(max-width:820px){.grid{grid-template-columns:1fr}.cards{grid-template-columns:1fr 1fr}.svc{grid-template-columns:1fr 1fr auto}.ticks{display:none}}@media(max-width:510px){.panel,.cards button{padding:14px}.cards,.grid{gap:9px}.svc{font-size:14px}.svc small{font-size:12px}#updated{display:none}.between{flex-wrap:wrap}header{height:60px}h1{font-size:26px;margin:20px 0}.chart{height:125px}}
+</style></head>
+<body><header><div class="row"><svg viewBox="0 0 32 32" fill="none" stroke="#a4ecb1" stroke-width="3" stroke-linejoin="round"><path d="M2 9 16 2l14 7-14 7zM2 16l14 7 14-7M2 23l14 7 14-7"/></svg>Servarr</div><div class="row"><small id="updated"></small><button id="refresh">Refresh</button></div></header>
+<main><div class="between"><h1>Overview</h1><span class="tag" id="status">Connecting…</span></div>
+<div role="status" id="notice"></div><div id="cards" class="cards"></div>
+<div class="grid"><section class="panel"><div class="between"><b id="metric">Activity</b><nav><button data-range="60" class="active">1h</button><button data-range="360">6h</button><button data-range="1440">24h</button></nav></div>
+<svg class="chart" viewBox="0 0 600 160" preserveAspectRatio="none" aria-label="Metric history" id="graph"></svg><div class="between"><small id="start"></small><small id="peak"></small><small id="end"></small></div></section>
+<section class="panel"><h2>Attention</h2><div id="alerts"></div></section></div>
+<div class="grid"><section class="panel"><div class="between"><h2>Services</h2><small>Recent checks</small></div><div id="services"></div></section>
+<section class="panel"><h2>Maintenance</h2><div id="maintenance"></div><details><summary>Access from another device</summary><p class="note">Forward each service port through SSH. Links use the same local port as the server.</p><code id="ssh"></code></details></section></div>
+<footer>Local monitoring · Samples every minute · 24 hours retained</footer></main>
+<script>
+const $=id=>document.getElementById(id), time=t=>new Date(t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}), bytes=n=>{if(n==null)return '—';let i=0;while(n>=1024&&i<4){i++;n/=1024}return n.toFixed(i?1:0)+' '+['B','KiB','MiB','GiB','TiB'][i]},ok=s=>/^(HTTP [23]|running|healthy)/.test(s);
+let data,range=60,metric='cpu';
+const names={cpu:'CPU usage',memory:'Memory used',free:'Free storage',down:'Download rate',up:'Upload rate'},fmt=(k,v)=>v==null?'—':k==='cpu'?v+'%':bytes(v)+(['up','down'].includes(k)?'/s':'');
+function el(parent,tag,txt,cls=''){let e=document.createElement(tag);e.className=cls;e.textContent=txt;parent.append(e);return e}
+function draw(){
+ const d=data,h=d.host,all=Object.entries(d.services),q=d.services.qbittorrent?.info,healthy=all.filter(([,s])=>ok(s.status)).length;
+ $('updated').textContent='Sampled '+time(d.time);$('status').textContent=healthy+' of '+all.length+' healthy';$('status').className=healthy===all.length?'tag':'tag off';
+ $('notice').textContent=Date.now()/1000-d.time>180?'Samples are stale. Check the dashboard service.':'';
+ $('cards').replaceChildren();const last=d.history.at(-1);
+ for(let [k,sub] of [['cpu','Load average '+h.load],['memory','of '+bytes(h.memory)],['free','of '+bytes(h.size)],[metric==='up'?'up':'down',q?'Select to switch direction':'qBittorrent offline']]){
+ let b=el($('cards'),'button','',metric===k?'active':'');el(b,'small',names[k]);el(b,'strong',fmt(k,last[k]));el(b,'small',sub);
+ b.onclick=()=>{metric=k===metric&&k==='down'?'up':k===metric&&k==='up'?'down':k;draw()}}
+ $('metric').textContent=names[metric];let points=d.history.filter(p=>p[metric]!=null),vals=points.map(p=>p[metric]),high=Math.max(1,...vals),low=metric==='free'?Math.min(...vals,high)*.999:0;
+ const xy=p=>[Math.max(1,598-596*(d.time-p.time)/(range*60)),150-138*(p[metric]-low)/(high-low)],line=points.map(p=>xy(p).join(',')).join(' ');
+ $('graph').innerHTML='<defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#87ebb4" stop-opacity=".28"/><stop offset="1" stop-color="#87ebb4" stop-opacity="0"/></linearGradient></defs>'+[12,58,104,150].map(y=>'<path stroke="#354044" stroke-dasharray="4 5" d="M0 '+y+'H600"/>').join('')+(points.length?'<polygon points="'+xy(points[0])[0]+',150 '+line+' 598,150" fill="url(#fill)"/><polyline fill="none" stroke="#9de9b2" stroke-width="2.5" points="'+line+'"/><circle fill="#9de9b2" r="4" cx="'+xy(points.at(-1))[0]+'" cy="'+xy(points.at(-1))[1]+'"/>':'');
+ $('start').textContent=time(d.time-range*60);$('end').textContent=time(d.time);$('peak').textContent=vals.length?'Peak '+fmt(metric,Math.max(...vals)):'Waiting for samples';
+ $('services').replaceChildren();document.querySelector('details').hidden=!['localhost','127.0.0.1'].includes(location.hostname);let tunnels=[Number(location.port)];for(const [key,s] of all){
+ let row=el($('services'),'article','','svc'),label=el(row,'b','');el(label,'i','',ok(s.status)?'':'bad');label.append(key==='qbittorrent'?'qBittorrent':key[0].toUpperCase()+key.slice(1));
+ let info=s.info,desc=[s.status];if(info.queue!=null)desc.push(info.queue+' queued');if(info.indexers!=null)desc.push(info.indexers+' indexers');if(info.sessions!=null)desc.push(info.sessions+' streams');if(info.setup)desc.push('Setup');el(row,'small',desc.join(' · '));
+ let ticks=el(row,'div','','ticks');for(const p of d.history.slice(-36)){let v=p.status[key];el(ticks,'div','',ok(v)?'':'bad').title=time(p.time)+' '+(v||'—')}
+ if(s.port){let a=el(row,'a',s.port+' ↗');a.href='http://'+location.hostname+':'+s.port+'/';a.target='_blank';a.rel='noopener';tunnels.push(s.port)}else el(row,'small','Internal')}
+ $('ssh').textContent='ssh -N '+tunnels.map(p=>'-L '+p+':127.0.0.1:'+p).join(' ')+' user@your-server';
+ $('alerts').replaceChildren();for(const a of d.alerts.length?d.alerts:['No issues detected'])el($('alerts'),'article',a,'note');
+ $('maintenance').replaceChildren();for(const [label,value] of [['Backup',d.backup?new Date(d.backup*1000).toLocaleDateString():'None yet'],['VPN',d.services.gluetun?.status||'Disabled'],['Media scan',d.audit?d.audit.files+' files · '+d.audit.duplicates+(d.audit.thorough?' duplicates':' possible duplicates'):'Not scanned'],['Hardlinks',d.audit?d.audit.links+' linked files':'—']]){
+ let a=el($('maintenance'),'article','','between note');el(a,'span',label);el(a,'strong',value)}
+}
+async function refresh(){try{const r=await fetch('/api/overview?minutes='+range);if(!r.ok)throw Error();const v=await r.json();if(!v.time){$('notice').textContent='Collecting the first sample…';setTimeout(refresh,3000);return}data=v;draw()}catch{$('notice').textContent='Dashboard unavailable. Retrying shortly.'}}
+document.querySelectorAll('[data-range]').forEach(b=>b.onclick=()=>{range=+b.dataset.range;document.querySelectorAll('[data-range]').forEach(e=>e.classList.toggle('active',e===b));refresh()});$('refresh').onclick=refresh;refresh();setInterval(refresh,30000);
+</script></body></html>
