@@ -1,0 +1,44 @@
+timezone: Europe/Stockholm
+uid: 1000
+gid: 1000
+vpn: false
+port_forwarding: false
+qbit_username: admin
+media_root: null
+publish_lan: false
+dashboard_port: 3000
+preserve_integrations: false
+low_power: true
+quarantine_after_hours: null
+check_updates: false
+weekly_backup: false
+emby_audio_transcoding: false
+emby_cpus: 1.0
+services:
+  sonarr:
+    enabled: true
+    port: 8989
+  radarr:
+    enabled: true
+    port: 7878
+  prowlarr:
+    enabled: true
+    port: 9696
+  bazarr:
+    enabled: false
+    port: 6767
+  qbittorrent:
+    enabled: false
+    port: 8080
+  emby:
+    enabled: true
+    port: 8096
+  flaresolverr:
+    enabled: false
+    port: 8191
+  cross-seed:
+    enabled: false
+    port: 2468
+  recyclarr:
+    enabled: false
+    port: null

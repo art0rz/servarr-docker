@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+# Apply only to existing policies, before Emby reads them. Preserve remuxing.
+for file in /config/config/users/*/policy.xml; do
+    [ -f "$file" ] || continue
+    [ ! -L "$file" ] || exit 1
+    audio=false
+    if [ "${SERVARR_AUDIO_TRANSCODING:-false}" = true ]; then audio=true; fi
+    if grep -Eq '<Enable(VideoPlaybackTranscoding|SyncTranscoding|MediaConversion)>true<' "$file" ||
+       ! grep -q "<EnableAudioPlaybackTranscoding>$audio<" "$file"; then
+        sed -E -i -e 's#(<Enable(VideoPlaybackTranscoding|SyncTranscoding|MediaConversion)>)true<#\1false<#g' \
+            -e "s#<EnableAudioPlaybackTranscoding>(true|false)<#<EnableAudioPlaybackTranscoding>$audio<#g" "$file"
+        chown "${UID:-1000}:${GID:-1000}" "$file"
+    fi
+done
+exec /init "$@"

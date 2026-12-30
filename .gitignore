@@ -1,40 +1,7 @@
-# Environment variables (contains secrets)
-.env
-
-# Configuration directories (may contain API keys)
-config/
-
-# Docker volumes
-*.sock
-
-# Logs
-*.log
-logs/
-
-# OS files
-.DS_Store
-Thumbs.db
-
-# Editor files
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# Node modules (if running locally)
-node_modules/
-
-# Build artifacts
-dist/
-
-# Python
 .venv/
 __pycache__/
-*.pyc
-
-# Vagrant
-.vagrant
-
-# test artifacts
-coverage
+.pytest_cache/
+state/
+backups/
+secrets.env
+servarr.yaml
